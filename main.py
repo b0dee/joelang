@@ -179,7 +179,7 @@ def tokenize(source: str, filename: str) -> list[str]:
             ERROR(f"{fileInfo}: SyntaxError: Unkown character '{char}'.")
     
     if len(tokens) == 0:
-        print(f"{file_info(FileInfo(filename, 1, 1, 1))}: Unexpected end of file")
+        print(f"{FileInfo(filename, 1, 1, 1)}: Unexpected end of file")
         print("Try the below program to get started")
         example = "TODO - Write example..."
         print(example)
@@ -206,17 +206,21 @@ class Expr:
 
 
 @dataclass(frozen=True)
-class Number:
+class Variable:
+    value: object
+
+@dataclass(frozen=True)
+class Integer(Variable):
     value: int
 
 
 @dataclass(frozen=True)
-class StringLit:
+class StringLit(Variable):
     value: str
 
 
 @dataclass(frozen=True)
-class CharLit:
+class CharLit(Variable):
     value: str
 
 
@@ -244,7 +248,6 @@ class Assignment:
     name: str
     expr: Expr
     fileInfo: FileInfo
-    tipe: Type = UndefType
 
 
 @dataclass(frozen=True)
@@ -269,28 +272,31 @@ class FunCall:
 
 @dataclass
 class Environment:
-    variables: Dict[str, VariableRef]
+    variables: Dict[str, Variable]
     functions: Dict[str, FuncRef]
     parent: Optional['Environment'] = None
 
 
-def get_var(env: Environment, name: str) -> VariableRef:
+def get_var(env: Environment, name: str, fileInfo: FileInfo) -> Variable:
     if name in env.variables:
         return env.variables[name]
     elif env.parent:
         return get_var(env.parent, name)
     else:
-        return NameError(f"ERROR: Variable {name} not found in environment. {file_info(env.fileInfo)}")
+        return NameError(f"ERROR: Variable {name} not found in environment. {fileInfo}")
 
 
-def set_var(env: Environment, var: VariableRef) -> Environment:
-    if env.variables and var.name in env.variables and var.tipe != env.variables[var.name].tipe:
-        assert isinstance(value, VariableRef)
-        ERROR("{fileInfo}: ERROR: Redefining variable '{value.name}' type ({env.variables[name].tipe}) to {value.tipe} originally defined here {env.variable[name].fileInfo}")
+def set_var(env: Environment, name: str, var: object) -> Environment:
+    if env.variables and name in env.variables and not isinstance(var, type(env.variables[name])):
+        fileInfo = var.fileInfo
+        orig = env.variables[name]
+        orig_type = type(orig).__name__
+        new_type = type(var).__name__
+        ERROR(f"{fileInfo}: ERROR: Redefining variable '{name}' type ({orig_type}) to {new_type} originally defined here {orig.fileInfo}")
 
 
     new_vars = env.variables.copy()
-    new_vars[var.name] = var
+    new_vars[name] = var
     return Environment(new_vars, env.parent)
 
 
@@ -317,13 +323,13 @@ def parse_stmt(tokens: TokenList) -> Tuple[TokenList, Stmt]:
     else:
         tokens, expr = parse_expr(tokens)
         if not tokens or tokens[0].tipe != TOK_SEMI:
-            ERROR(f"{file_info(tokens[0].fileInfo)}: SyntaxError: Expected ';' after assignment.")
+            ERROR(f"{tokens[0].fileInfo}: SyntaxError: Expected ';' after assignment.")
         return tokens[1:], expr
 
 
 def parse_block(tokens: TokenList) -> Tuple[TokenList, Block]:
     if tokens[0].tipe != TOK_OCURLY:
-        ERROR("%s: Expected '{' but got '%s'." % (file_info(tokens[0].fileInfo), tokens[0].value))
+        ERROR("%s: Expected '{' but got '%s'." % (tokens[0].fileInfo, tokens[0].value))
 
     tokens = tokens[1:]
     stmts: List[Stmt] = []
@@ -332,7 +338,7 @@ def parse_block(tokens: TokenList) -> Tuple[TokenList, Block]:
         tokens, stmt = parse_stmt(tokens)
         stmts.append(stmt)
     if not tokens:
-        ERROR("%s: Expected '}' but got '%s'." % (file_info(tokens[0].fileInfo), tokens[0].value))
+        ERROR("%s: Expected '}' but got '%s'." % (tokens[0].fileInfo, tokens[0].value))
     return tokens[1:], Block(stmts)
 
 
@@ -352,7 +358,7 @@ def parse_term(tokens: TokenList) -> Tuple[TokenList, Expr]:
     while tokens and tokens[0].tipe in (TOK_MULT, TOK_DIV):
         op = tokens[0].tipe
         tokens = tokens[1:]
-        tokens, right = parse_factor(tokens)
+        tokens, right = parse_factor(tokens, evn)
         left = BinaryOp(left, op, right)
     return tokens, left
 
@@ -363,8 +369,10 @@ def parse_factor(tokens: TokenList) -> Tuple[TokenList, Expr]:
     tok = tokens[0]
     tokens = tokens[1:]
     if tok.tipe == TOK_NUMBER:
-        return tokens, Number(int(tok.value))
+        return tokens, Integer(int(tok.value))
     elif tok.tipe == TOK_IDENT:
+        # var = get_var(env, tok.value, tok.fileInfo)
+        # return tokens, var
         return tokens, VariableRef(tok.value, UndefType, tok.fileInfo)
     elif tok.tipe == TOK_SLIT:
         return tokens, StringLit(tok.value)
@@ -377,10 +385,10 @@ def parse_factor(tokens: TokenList) -> Tuple[TokenList, Expr]:
         
         next_tok = tokens[0]
         if next_tok.tipe != TOK_CPAREN:
-            raise SyntaxError(f"ERROR: Expected ')' but got {next_tok.value}'. {file_info(next_tok.fileInfo)}'")
+            raise SyntaxError(f"ERROR: Expected ')' but got {next_tok.value}'. {next_tok.fileInfo}'")
         return tokens[1:], expr
     else:
-        ERROR(f"{file_info(tok.fileInfo)}: SyntaxError: Unexpected token {tok.tipe}.")
+        ERROR(f"{tok.fileInfo}: SyntaxError: Unexpected token {tok.tipe}.")
 
 
 def parse_assign(tokens: TokenList) -> Tuple[TokenList, Assignment]:
@@ -391,7 +399,7 @@ def parse_assign(tokens: TokenList) -> Tuple[TokenList, Assignment]:
     tokens = tokens[1:]  # skip '='
     tokens, expr = parse_expr(tokens)
     if not tokens or tokens[0].tipe != TOK_SEMI:
-        ERROR(f"{file_info(before[0].fileInfo)}: SyntaxError: Expected ';' after assignment.")
+        ERROR(f"{before[0].fileInfo}: SyntaxError: Expected ';' after assignment.")
     return tokens[1:], Assignment(name, expr, tokens[0].fileInfo)
 
 
@@ -400,12 +408,12 @@ def parse_def(tokens: TokenList) -> Tuple[TokenList, VariableRef]:
     tok = tokens[index]
     index += 1  # Skip ident
     if index > len(tokens):
-        ERROR(f"{file_info(tok.fileInfo)}: Unexpected end of file. Expected type definition")
+        ERROR(f"{tok.fileInfo}: Unexpected end of file. Expected type definition")
     if tokens[index].tipe != TOK_COLON:
-        ERROR(f"{file_info(tok.fileInfo)}: Expected colon to define type but got {tokens[index].tipe} '{tokens[index].value}'")
+        ERROR(f"{tok.fileInfo}: Expected colon to define type but got {tokens[index].tipe} '{tokens[index].value}'")
     index += 1  # skip colon
     if index > len(tokens):
-        ERROR(f"{file_info(tok.fileInfo)}: Unexpected end of file. Expected type definition or closing paren")
+        ERROR(f"{tok.fileInfo}: Unexpected end of file. Expected type definition or closing paren")
     tipe = tokens[index].value
     index += 1
     if tipe == "int":
@@ -425,7 +433,7 @@ def parse_def(tokens: TokenList) -> Tuple[TokenList, VariableRef]:
 def parse_ident(tokens: TokenList) -> Tuple[TokenList, object]:
     # Assignment
     if tokens[0].tipe != TOK_IDENT:
-        ERROR(f"{file_info(tokens[0].fileInfo)}: Expected identifier but got {tokens[0].tipe} '{tokens[0].value}'")
+        ERROR(f"{tokens[0].fileInfo}: Expected identifier but got {tokens[0].tipe} '{tokens[0].value}'")
     if len(tokens) > 1 and tokens[1].tipe == TOK_EQUAL:
         return parse_assign(tokens)
     # Function (call or def)
@@ -437,7 +445,7 @@ def parse_ident(tokens: TokenList) -> Tuple[TokenList, object]:
         while check_index < len(tokens) and tokens[check_index].tipe != TOK_CPAREN:
             check_index += 1
         if check_index + 1 > len(tokens):
-            ERROR(f"{file_info(tokens[0].fileInfo)}: Unexpected end of input. Expected semi colon or colon.")
+            ERROR(f"{tokens[0].fileInfo}: Unexpected end of input. Expected semi colon or colon.")
 
         check_index += 1  # Skip CPAREN
         if tokens[check_index].tipe == TOK_COLON:
@@ -451,21 +459,21 @@ def parse_ident(tokens: TokenList) -> Tuple[TokenList, object]:
                 expected_args.append(arg)
             tokens = tokens[1:] # Skip CPAREN
             if not tokens:
-                ERROR(f"{file_info(tokens[0].fileInfo)}: Unexpected end of input. Please provide function return value like: myfun(arg: type): rettype ...")
+                ERROR(f"{tokens[0].fileInfo}: Unexpected end of input. Please provide function return value like: myfun(arg: type): rettype ...")
             if tokens[0].tipe != TOK_COLON:
-                ERROR(f"{file_info(tokens[0].fileInfo)}: Expected return type but got {tokens[0].tipe} '{tokens[0].value}'. Please provide function return value like: myfun(arg: type): rettype ...")
+                ERROR(f"{tokens[0].fileInfo}: Expected return type but got {tokens[0].tipe} '{tokens[0].value}'. Please provide function return value like: myfun(arg: type): rettype ...")
 
             tokens = tokens[1:]
             if not tokens:
-                ERROR(f"{file_info(tokens[0].fileInfo)}: Unexpected end of input. Please finish writing function {name}")
+                ERROR(f"{tokens[0].fileInfo}: Unexpected end of input. Please finish writing function {name}")
             if tokens[0].tipe != TOK_IDENT:
-                ERROR(f"{file_info(tokens[0].fileInfo)}: Expected identifier but got {tokens[0].tipe} '{tokens[0].value}'")
+                ERROR(f"{tokens[0].fileInfo}: Expected identifier but got {tokens[0].tipe} '{tokens[0].value}'")
             tipe = tokens[0].value
             tokens = tokens[1:]
             if not tokens:
-                ERROR(f"{file_info(tokens[0].fileInfo)}: Unexpected end of input. Please provide function block")
+                ERROR(f"{tokens[0].fileInfo}: Unexpected end of input. Please provide function block")
             if tokens[0].tipe != TOK_OCURLY:
-                ERROR(f"{file_info(tokens[0].fileInfo)}: Unxpected token {tokens[0].tipe}'{tokens[0].value}'. Please provide function block enclosed in curly braces")
+                ERROR(f"{tokens[0].fileInfo}: Unxpected token {tokens[0].tipe}'{tokens[0].value}'. Please provide function block enclosed in curly braces")
 
             tokens, body = parse_block(tokens[0:])
             return tokens[0:], FuncRef(name, expected_args, body, tipe, func_fileinfo)
@@ -481,14 +489,14 @@ def parse_ident(tokens: TokenList) -> Tuple[TokenList, object]:
                 args.append(arg)
             index += 1  # skip CPAREN
             if index >= len(tokens):
-                ERROR(f"{file_info(tokens[index].fileInfo)}: Unexpected end of input. Expected ';'")
+                ERROR(f"{tokens[index].fileInfo}: Unexpected end of input. Expected ';'")
             if tokens[index+1] != TOK_SEMI:
-                ERROR(f"{file_info(tokens[index+1].fileInfo)}: Unexpected token '{tokens[index+1].value}'. Expected ';'")
+                ERROR(f"{tokens[index+1].fileInfo}: Unexpected token '{tokens[index+1].value}'. Expected ';'")
 
             index += 1  # Skip semi
             return tokens[index:], FunCall(name, args)
     else:
-        ERROR(f"{file_info(tokens[index].fileInfo)}: Unexpected input {tokens[0].value}")
+        ERROR(f"{tokens[index].fileInfo}: Unexpected input {tokens[0].value}")
 
 
 
@@ -501,29 +509,29 @@ def consume(tokens: TokenList, expected: str | None = None) -> Token:
 
 
 
-def eval_expr(expr: Expr, env: Environment) -> Tuple[object, Type]:
-    if isinstance(expr, Number):
-        return expr.value, IntType
+def eval_expr(expr: Expr, env: Environment) -> Variable:
+    if isinstance(expr, Integer):
+        return expr
     elif isinstance(expr, VariableRef):
-        var = get_var(env, expr.name)
-        return var.value, var.type
+        var = get_var(env, expr.name, expr.fileInfo)
+        return var
     elif isinstance(expr, StringLit):
-        return expr.value, StringType
+        return expr
     elif isinstance(expr, CharLit):
-        return expr.value, CharType
+        return expr
     elif isinstance(expr, BinaryOp):
-        left_val, left_type = eval_expr(expr.left, env)
-        right_val, right_type = eval_expr(expr.right, env)
-        if left_type != right_type:
-            ERROR(f"{right_type}: TypeError: Cannot operate on {left_type} and")
+        left = eval_expr(expr.left, env)
+        right = eval_expr(expr.right, env)
+        if not isinstance(right, type(left)):
+            ERROR(f"{type(right).__name__}: TypeError: Cannot operate on {type(left_type).__name__}")
         if expr.op == TOK_PLUS:
-            return left_val + right_val, left_type
+            return Integer(left.value + right.value)
         elif expr.op == TOK_MINUS: 
-            return left_val - right_val, left_type
+            return Integer(left.value - right.value)
         elif expr.op == TOK_MULT: 
-            return left_val * right_val, left_type
+            return Integer(left.value * right.value)
         elif expr.op == TOK_DIV: 
-            return left_val // right_val, left_type
+            return Integer(left.value // right.value)
         else:
             raise ValueError(f"ERROR: Unkown operator {expr.op}.")
     else:
@@ -532,8 +540,8 @@ def eval_expr(expr: Expr, env: Environment) -> Tuple[object, Type]:
 
 def run_stmt(stmt: Stmt, env: Environment) -> Environment:
     if isinstance(stmt, Assignment):
-        value, tipe = eval_expr(stmt.expr, env)
-        return set_var(env, stmt)
+        value = eval_expr(stmt.expr, env)
+        return set_var(env, stmt.name, value)
     elif isinstance(stmt, FuncRef):
         func = stmt
         if func.name in env.functions:
@@ -547,7 +555,7 @@ def run_stmt(stmt: Stmt, env: Environment) -> Environment:
         eval_expr(stmt, env)
         return env
     else:
-        ERROR(f"{file_info(stmt.fileInfo)}: TypeError: Unknown statment type")
+        ERROR(f"{stmt.fileInfo}: TypeError: Unknown statment type")
 
 
 def main() -> int:
@@ -571,11 +579,12 @@ def main() -> int:
             print(f"Error reading file '{args.input}': {err}")
 
     tokens = tokenize(content, args.input)
-    _, program = parse_program(tokens)
     env = Environment({}, {})
+    _, program = parse_program(tokens)
     for stmt in program.stmts:
         env = run_stmt(stmt, env)
-    print(env)
+    from pprint import pprint
+    pprint(env)
 
 
     return 0

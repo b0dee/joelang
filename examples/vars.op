@@ -1,9 +1,9 @@
 a1 = "string literal";
 a1 = "new string";
-a1 = 34;
+#a1 = 34;
 #a2 = 'c';
-#a = 34;
-#b = 35;
-#c = a + b;
+a = 34;
+b = 35;
+c = a + b;
 #d = c * a; # End of line test
 ## a1 + c; TODO - Not implemented translating yet... 
