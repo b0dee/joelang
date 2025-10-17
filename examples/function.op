@@ -1,0 +1,15 @@
+main(arg1: string, arg2: int): int
+{ 
+    a = 34;
+    b = 35;
+    c = a + b;
+    #return 0;
+}
+
+main(arg1: string, arg2: int): int
+{ 
+    a = 34;
+    b = 35;
+    c = a + b;
+    #return 0;
+}
