@@ -1,17 +1,11 @@
-# Opty
+# Joelang
 
-A compilable and interpretable programming langauge with [optional
-types](#optional-types)
+My language. 
 
-## Optional Types
-
-* Types are staticly typed unless keyword `dyn` is specified, in which case the
-  type can change over the lifetime of the variable
-* Unspecified types are inferred by the compiler/interpreter at "build" (compile
-  or interpret) time (optional, compiler does it for you...)
+Still working out the details
 
 ## TODO 
 
-- [ ] The programming lanuage... (initially in Python for development speed)
+- [ ] The programming lanuage... (initially in Python)
 - [ ] No bs/bloat (c-mode)
 - [ ] Self Hosted 
